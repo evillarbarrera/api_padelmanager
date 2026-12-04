@@ -91,14 +91,12 @@ while ($row = $res->fetch_assoc()) {
           AND (
               fecha_referencia = ? 
               OR (DATE(fecha) = CURDATE() AND mensaje LIKE ?)
-              OR (DATE(fecha) = CURDATE() AND fecha_referencia LIKE ?)
           )
         LIMIT 1
     ");
     if ($stmtDup) {
         $likePattern = "%" . $identificador . "%";
-        $fechaPattern = substr($fechaProg, 0, 10) . "%";
-        $stmtDup->bind_param('isssss', $userId, $tipo, $fechaProg, $fechaProg, $likePattern, $fechaPattern);
+        $stmtDup->bind_param('issss', $userId, $tipo, $fechaProg, $fechaProg, $likePattern);
         $stmtDup->execute();
         $resDup = $stmtDup->get_result();
         $isDuplicate = ($resDup && $resDup->num_rows > 0);
