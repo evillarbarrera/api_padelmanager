@@ -134,6 +134,15 @@ try {
                 $pid = (int)$row['pareja_id'];
 
                 try {
+                    $chkFPub = @$conn->query("SHOW COLUMNS FROM liga_categorias LIKE 'fixture_publicado'");
+                    if ($chkFPub && $chkFPub->num_rows == 0) {
+                        @$conn->query("ALTER TABLE liga_categorias ADD `fixture_publicado` TINYINT(1) NOT NULL DEFAULT 1");
+                    }
+                    $chkPoPub = @$conn->query("SHOW COLUMNS FROM liga_categorias LIKE 'playoffs_publicado'");
+                    if ($chkPoPub && $chkPoPub->num_rows == 0) {
+                        @$conn->query("ALTER TABLE liga_categorias ADD `playoffs_publicado` TINYINT(1) NOT NULL DEFAULT 1");
+                    }
+
                     $sqlM = "SELECT p.*,
                                     p1.nombre_pareja as pareja1_nombre, 
                                     p2.nombre_pareja as pareja2_nombre,
@@ -213,6 +222,15 @@ try {
                 $catId = (int)$row['categoria_id'];
 
                 try {
+                    $chkFPub = @$conn->query("SHOW COLUMNS FROM liga_categorias LIKE 'fixture_publicado'");
+                    if ($chkFPub && $chkFPub->num_rows == 0) {
+                        @$conn->query("ALTER TABLE liga_categorias ADD `fixture_publicado` TINYINT(1) NOT NULL DEFAULT 1");
+                    }
+                    $chkPoPub = @$conn->query("SHOW COLUMNS FROM liga_categorias LIKE 'playoffs_publicado'");
+                    if ($chkPoPub && $chkPoPub->num_rows == 0) {
+                        @$conn->query("ALTER TABLE liga_categorias ADD `playoffs_publicado` TINYINT(1) NOT NULL DEFAULT 1");
+                    }
+
                     $sqlM = "SELECT p.*,
                                     p1.nombre_pareja as p1_raw_nombre, p1.nombre_externo1 as p1_ext1, p1.nombre_externo2 as p1_ext2,
                                     p2.nombre_pareja as p2_raw_nombre, p2.nombre_externo1 as p2_ext1, p2.nombre_externo2 as p2_ext2,
@@ -231,11 +249,15 @@ try {
                              LEFT JOIN usuarios u2 ON p1.jugador2_id = u2.id
                              LEFT JOIN usuarios u3 ON p2.jugador1_id = u3.id
                              LEFT JOIN usuarios u4 ON p2.jugador2_id = u4.id
-                             LEFT JOIN liga_categorias cat ON p1.categoria_id = cat.id
+                             LEFT JOIN liga_categorias cat ON cat.id = COALESCE(p.categoria_id, p1.categoria_id)
                              LEFT JOIN canchas cn ON p.cancha_id = cn.id
                              LEFT JOIN liga_jornadas j ON p.jornada_id = j.id
                              LEFT JOIN liga_grupos g ON p.grupo_id = g.id
                              WHERE (p.pareja1_id = $pid OR p.pareja2_id = $pid)
+                               AND (
+                                   (COALESCE(p.es_playoff, 0) = 0 AND COALESCE(cat.fixture_publicado, 1) = 1)
+                                   OR (p.es_playoff = 1 AND COALESCE(cat.playoffs_publicado, 1) = 1)
+                               )
                              ORDER BY p.id ASC";
                     $resM = $conn->query($sqlM);
                     if ($resM) {

@@ -114,6 +114,14 @@ function ensureLigaSchema($conn) {
     if ($check_dias && $check_dias->num_rows == 0) {
         @$conn->query("ALTER TABLE liga_categorias ADD `dias_juego_json` JSON NULL");
     }
+    $check_fpub = @$conn->query("SHOW COLUMNS FROM liga_categorias LIKE 'fixture_publicado'");
+    if ($check_fpub && $check_fpub->num_rows == 0) {
+        @$conn->query("ALTER TABLE liga_categorias ADD `fixture_publicado` TINYINT(1) NOT NULL DEFAULT 1");
+    }
+    $check_popub = @$conn->query("SHOW COLUMNS FROM liga_categorias LIKE 'playoffs_publicado'");
+    if ($check_popub && $check_popub->num_rows == 0) {
+        @$conn->query("ALTER TABLE liga_categorias ADD `playoffs_publicado` TINYINT(1) NOT NULL DEFAULT 1");
+    }
 
     $conn->query("CREATE TABLE IF NOT EXISTS `liga_parejas` (
       `id` INT AUTO_INCREMENT PRIMARY KEY,
@@ -477,7 +485,9 @@ try {
                         $jornadas[] = $j;
                     }
                 }
-                $cat['jornadas'] = $jornadas;
+                $cat['fixture_publicado'] = !isset($cat['fixture_publicado']) || (int)$cat['fixture_publicado'] === 1;
+                $cat['playoffs_publicado'] = !isset($cat['playoffs_publicado']) || (int)$cat['playoffs_publicado'] === 1;
+                $cat['jornadas'] = ($mobile_only && !$cat['fixture_publicado']) ? [] : $jornadas;
 
                 // Playoffs / Eliminatorias
                 $sql_playoffs = "SELECT p.*, cn.nombre as cancha_nombre,
@@ -531,7 +541,7 @@ try {
                         $playoffs[] = $po;
                     }
                 }
-                $cat['playoffs'] = $playoffs;
+                $cat['playoffs'] = ($mobile_only && !$cat['playoffs_publicado']) ? [] : $playoffs;
 
                 $categorias[] = $cat;
             }

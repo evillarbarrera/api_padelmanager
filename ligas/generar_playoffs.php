@@ -73,8 +73,15 @@ try {
     // Limpiar partidos de playoff anteriores de esta categoría
     $conn->query("DELETE FROM liga_partidos WHERE categoria_id = $categoria_id AND es_playoff = 1");
 
-    // Guardar configuración en la categoría
-    @$conn->query("UPDATE liga_categorias SET parejas_clasifican_playoff = $n WHERE id = $categoria_id");
+    // Asegurar columna playoffs_publicado en liga_categorias (default 1 para cuadros existentes)
+    $chkPoPub = @$conn->query("SHOW COLUMNS FROM liga_categorias LIKE 'playoffs_publicado'");
+    if ($chkPoPub && $chkPoPub->num_rows == 0) {
+        @$conn->query("ALTER TABLE liga_categorias ADD `playoffs_publicado` TINYINT(1) NOT NULL DEFAULT 1");
+    }
+    $publicar_inmediato = !empty($input['publicar']) ? 1 : 0;
+
+    // Guardar configuración en la categoría (en borrador hasta publicar)
+    @$conn->query("UPDATE liga_categorias SET parejas_clasifican_playoff = $n, playoffs_publicado = $publicar_inmediato WHERE id = $categoria_id");
 
     $crucesDetalle = [];
 
@@ -657,20 +664,24 @@ try {
         }
     }
 
-    // Actualizar estado de la liga a 'Playoffs'
-    $conn->query("UPDATE ligas l 
-                  JOIN liga_categorias c ON c.liga_id = l.id 
-                  SET l.estado = 'Playoffs' 
-                  WHERE c.id = $categoria_id");
+    // Actualizar estado de la liga a 'Playoffs' solo si se publica inmediatamente
+    if ($publicar_inmediato) {
+        $conn->query("UPDATE ligas l 
+                      JOIN liga_categorias c ON c.liga_id = l.id 
+                      SET l.estado = 'Playoffs' 
+                      WHERE c.id = $categoria_id");
+    }
 
     $conn->commit();
 
+    $sufijoBorrador = $publicar_inmediato ? '' : ' (en borrador — revisa y publica cuando esté listo)';
     $mensajeFinal = !empty($partidos_personalizados)
-        ? "Cuadro de Playoffs generado con $n parejas (" . count($crucesDetalle) . " partidos configurados)."
-        : "Cuadro de Playoffs generado con $n parejas ($directos_cuartos clasificados directamente a la siguiente fase).";
+        ? "Cuadro de Playoffs generado con $n parejas (" . count($crucesDetalle) . " partidos configurados)$sufijoBorrador."
+        : "Cuadro de Playoffs generado con $n parejas ($directos_cuartos clasificados directamente a la siguiente fase)$sufijoBorrador.";
 
     echo json_encode([
         "success" => true,
+        "playoffs_publicado" => (bool)$publicar_inmediato,
         "mensaje" => $mensajeFinal,
         "ronda_inicial" => $ronda_inicial,
         "parejas_clasificadas" => $n,

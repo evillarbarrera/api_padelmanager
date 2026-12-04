@@ -407,10 +407,25 @@ try {
         $stmt_res->bind_param("iiiiisssssssi", $cancha_id, $j1_id, $j2_id, $j3_id, $j4_id, $ext1, $ext2, $ext3, $ext4, $fechaRes, $horaIniRes, $horaFinRes, $partido_id);
         $stmt_res->execute();
 
-        // Enviar notificación por correo y push a los jugadores involucrados
+        // Enviar notificación por correo y push SOLO si el fixture/playoffs de la categoría está publicado
         try {
-            require_once __DIR__ . '/notificaciones_liga.php';
-            notificarPartidoLiga($conn, $partido_id, $es_reprogramacion ? 'reprogramado' : 'programado');
+            $resPub = @$conn->query("SELECT COALESCE(p.es_playoff, 0) as es_playoff,
+                                            COALESCE(c.fixture_publicado, 1) as fixture_publicado,
+                                            COALESCE(c.playoffs_publicado, 1) as playoffs_publicado
+                                     FROM liga_partidos p
+                                     LEFT JOIN liga_parejas par1 ON p.pareja1_id = par1.id
+                                     LEFT JOIN liga_categorias c ON c.id = COALESCE(p.categoria_id, par1.categoria_id)
+                                     WHERE p.id = $partido_id LIMIT 1");
+            $debeNotificar = true;
+            if ($resPub && $rp = $resPub->fetch_assoc()) {
+                $debeNotificar = ((int)$rp['es_playoff'] === 1)
+                    ? ((int)$rp['playoffs_publicado'] === 1)
+                    : ((int)$rp['fixture_publicado'] === 1);
+            }
+            if ($debeNotificar) {
+                require_once __DIR__ . '/notificaciones_liga.php';
+                notificarPartidoLiga($conn, $partido_id, $es_reprogramacion ? 'reprogramado' : 'programado');
+            }
         } catch (Throwable $eNotif) {
             error_log("Error enviando notificacion partido liga: " . $eNotif->getMessage());
         }

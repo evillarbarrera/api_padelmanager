@@ -12,6 +12,13 @@ $categoria_id = $input['categoria_id'] ?? null;
 $liga_id = $input['liga_id'] ?? null;
 $num_grupos = (int)($input['num_grupos'] ?? 2);
 $forzar_reinicio = !empty($input['forzar_reinicio']) ? (bool)$input['forzar_reinicio'] : false;
+$publicar_inmediato = !empty($input['publicar']) ? 1 : 0;
+
+// Asegurar columna fixture_publicado en liga_categorias (default 1 para ligas existentes)
+$chkPubCol = @$conn->query("SHOW COLUMNS FROM liga_categorias LIKE 'fixture_publicado'");
+if ($chkPubCol && $chkPubCol->num_rows == 0) {
+    @$conn->query("ALTER TABLE liga_categorias ADD `fixture_publicado` TINYINT(1) NOT NULL DEFAULT 1");
+}
 
 $categorias_a_generar = [];
 if ($categoria_id) {
@@ -147,10 +154,19 @@ try {
                 array_splice($team_list, 1, 0, [$last]);
             }
         }
+
+        // Dejar el fixture en modo borrador (no publicado) hasta que el administrador lo revise y publique
+        $conn->query("UPDATE liga_categorias SET fixture_publicado = $publicar_inmediato WHERE id = $cat_id");
     }
 
     $conn->commit();
-    echo json_encode(["success" => true, "mensaje" => "Fixture de liga generado exitosamente para " . count($categorias_a_generar) . " categorías"]);
+    echo json_encode([
+        "success" => true,
+        "fixture_publicado" => (bool)$publicar_inmediato,
+        "mensaje" => $publicar_inmediato
+            ? "Fixture de liga generado y publicado para " . count($categorias_a_generar) . " categoría(s)."
+            : "Fixture generado en borrador (privado) para " . count($categorias_a_generar) . " categoría(s). Revísalo y publícalo cuando esté listo."
+    ]);
 } catch (Exception $e) {
     $conn->rollback();
     http_response_code(200);

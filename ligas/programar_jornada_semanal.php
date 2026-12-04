@@ -587,12 +587,28 @@ try {
         $conn->query("UPDATE liga_jornadas SET fecha_limite = '$ultimaFecha' WHERE id IN ($j_ids_str)");
     }
 
-    // Enviar notificaciones por correo y push para los partidos asignados
+    // Enviar notificaciones por correo y push SOLO para partidos cuya categoría ya esté publicada
     if (!empty($partidosProgramadosIds)) {
         try {
             require_once __DIR__ . '/notificaciones_liga.php';
             foreach ($partidosProgramadosIds as $progPid) {
-                notificarPartidoLiga($conn, $progPid, 'programado');
+                $progPidInt = (int)$progPid;
+                $resPub = @$conn->query("SELECT COALESCE(p.es_playoff, 0) as es_playoff,
+                                                COALESCE(c.fixture_publicado, 1) as fixture_publicado,
+                                                COALESCE(c.playoffs_publicado, 1) as playoffs_publicado
+                                         FROM liga_partidos p
+                                         LEFT JOIN liga_parejas par1 ON p.pareja1_id = par1.id
+                                         LEFT JOIN liga_categorias c ON c.id = COALESCE(p.categoria_id, par1.categoria_id)
+                                         WHERE p.id = $progPidInt LIMIT 1");
+                $debeNotificar = true;
+                if ($resPub && $rp = $resPub->fetch_assoc()) {
+                    $debeNotificar = ((int)$rp['es_playoff'] === 1)
+                        ? ((int)$rp['playoffs_publicado'] === 1)
+                        : ((int)$rp['fixture_publicado'] === 1);
+                }
+                if ($debeNotificar) {
+                    notificarPartidoLiga($conn, $progPidInt, 'programado');
+                }
             }
         } catch (Throwable $eNotif) {
             error_log("Error notificando partidos semanales: " . $eNotif->getMessage());
