@@ -4,7 +4,7 @@
  * PadelBlox Mobile App & Notification Engine
  * 
  * Runs every 10 minutes via cron:
- * curl -s https://padelblox.com/api/cron/send_match_reminders_2h.php > /dev/null 2>&1
+ * curl -s https://api.padelmanager.cl/prd/cron/send_match_reminders_2h.php > /dev/null 2>&1
  * 
  * High Precision Windows (centered around exact targets with ±10 min tolerance):
  * - Phase 2 Hours: 110 to 130 minutes before start time
@@ -114,15 +114,12 @@ function hasBeenNotifiedStage($conn, $userId, $stage, $fechaRef, $identificadorE
               AND (
                   fecha_referencia = ? 
                   OR (DATE(fecha) = CURDATE() AND mensaje LIKE ?)
-                  OR (DATE(fecha) = CURDATE() AND fecha_referencia LIKE ?)
-                  OR (DATE(fecha) = CURDATE() AND fecha_referencia = ?)
               )
             LIMIT 1
         ");
         if ($stmt) {
             $likePattern = "%" . $identificadorEvento . "%";
-            $fechaPattern = substr($fechaRef, 0, 10) . "%";
-            $stmt->bind_param('isssss', $userId, $stage, $fechaRef, $likePattern, $fechaPattern, $fechaRef);
+            $stmt->bind_param('isss', $userId, $stage, $fechaRef, $likePattern);
             $stmt->execute();
             $res = $stmt->get_result();
             $exists = ($res && $res->num_rows > 0);

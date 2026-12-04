@@ -15,6 +15,9 @@ $input = json_decode(file_get_contents("php://input"), true);
 $categoria_id = !empty($input['categoria_id']) ? (int)$input['categoria_id'] : null;
 $num_clasificados = !empty($input['num_clasificados']) ? (int)$input['num_clasificados'] : 8;
 $directos_cuartos = isset($input['directos_cuartos']) ? (int)$input['directos_cuartos'] : -1;
+$partidos_personalizados = isset($input['partidos_personalizados']) && is_array($input['partidos_personalizados'])
+    ? $input['partidos_personalizados']
+    : null;
 
 if (!$categoria_id) {
     echo json_encode(["success" => false, "error" => "ID de categoría requerido"]);
@@ -86,7 +89,79 @@ try {
         return $conn->insert_id;
     };
 
-    if ($n > 16) {
+    if (!empty($partidos_personalizados)) {
+        // ==========================================
+        // MODO PERSONALIZADO: CRUCES DEFINIDOS POR EL USUARIO
+        // ==========================================
+        $validParejas = [];
+        $resValid = $conn->query("SELECT id FROM liga_parejas WHERE categoria_id = $categoria_id");
+        if ($resValid) {
+            while ($vr = $resValid->fetch_assoc()) {
+                $validParejas[(int)$vr['id']] = true;
+            }
+        }
+
+        // Mapa de ranking para nombres consistentes
+        $rankingMap = [];
+        foreach ($posList as $idx => $row) {
+            $pid = (int)$row['id'];
+            $rankingMap[$pid] = ($idx + 1) . "º " . $row['nombre_pareja'];
+        }
+
+        $ronda_inicial = $partidos_personalizados[0]['ronda_playoff'] ?? 'Playoffs';
+        $rondasPermitidas = [
+            'Dieciseisavos de Final',
+            'Repechaje (Play-In)',
+            'Octavos de Final',
+            'Cuartos de Final',
+            'Semifinales',
+            'Final',
+            'Consolación - Semifinales',
+            'Consolación - Final'
+        ];
+
+        foreach ($partidos_personalizados as $pm) {
+            $p1_id = !empty($pm['pareja1_id']) ? (int)$pm['pareja1_id'] : null;
+            $p2_id = !empty($pm['pareja2_id']) ? (int)$pm['pareja2_id'] : null;
+
+            if ($p1_id !== null && !isset($validParejas[$p1_id])) {
+                throw new Exception("La pareja seleccionada (ID $p1_id) no pertenece a esta categoría.");
+            }
+            if ($p2_id !== null && !isset($validParejas[$p2_id])) {
+                throw new Exception("La pareja seleccionada (ID $p2_id) no pertenece a esta categoría.");
+            }
+            if ($p1_id !== null && $p2_id !== null && $p1_id === $p2_id) {
+                throw new Exception("Un partido no puede enfrentar a la misma pareja contra sí misma.");
+            }
+
+            $ronda = trim((string)($pm['ronda_playoff'] ?? ''));
+            if (!in_array($ronda, $rondasPermitidas, true)) {
+                $ronda = 'Cuartos de Final';
+            }
+
+            $meta = isset($pm['meta_playoff']) && is_array($pm['meta_playoff']) ? $pm['meta_playoff'] : [];
+            $obs = [];
+            if (!empty($meta['bracket_code'])) $obs['bracket_code'] = (string)$meta['bracket_code'];
+            if (!empty($meta['next_bracket'])) $obs['next_bracket'] = (string)$meta['next_bracket'];
+            if (!empty($meta['next_slot'])) $obs['next_slot'] = (int)$meta['next_slot'];
+            if (!empty($meta['cuadro'])) $obs['cuadro'] = (string)$meta['cuadro'];
+
+            $s1Label = !empty($meta['seed1_label']) ? (string)$meta['seed1_label'] : ($p1_id && isset($rankingMap[$p1_id]) ? $rankingMap[$p1_id] : 'Por definir');
+            $s2Label = !empty($meta['seed2_label']) ? (string)$meta['seed2_label'] : ($p2_id && isset($rankingMap[$p2_id]) ? $rankingMap[$p2_id] : 'Por definir');
+            $obs['seed1_label'] = $s1Label;
+            $obs['seed2_label'] = $s2Label;
+            if (!empty($meta['seed1_is_bye'])) $obs['seed1_is_bye'] = true;
+            if (!empty($meta['seed2_is_bye'])) $obs['seed2_is_bye'] = true;
+
+            $insertMatch($p1_id, $p2_id, $ronda, $obs);
+            $crucesDetalle[] = [
+                "ronda" => $ronda,
+                "pareja1" => $s1Label,
+                "pareja2" => $s2Label
+            ];
+        }
+
+    } elseif ($n > 16) {
         // ==========================================
         // CASO 1: DIECISEISAVOS DE FINAL (17 a 32 parejas)
         // Los BYEs van DIRECTOS A OCTAVOS (nadie pasa directo a Cuartos desde 16avos)
@@ -590,9 +665,13 @@ try {
 
     $conn->commit();
 
+    $mensajeFinal = !empty($partidos_personalizados)
+        ? "Cuadro de Playoffs generado con $n parejas (" . count($crucesDetalle) . " partidos configurados)."
+        : "Cuadro de Playoffs generado con $n parejas ($directos_cuartos clasificados directamente a la siguiente fase).";
+
     echo json_encode([
         "success" => true,
-        "mensaje" => "Cuadro de Playoffs generado con $n parejas ($directos_cuartos clasificados directamente a Cuartos de Final).",
+        "mensaje" => $mensajeFinal,
         "ronda_inicial" => $ronda_inicial,
         "parejas_clasificadas" => $n,
         "directos_cuartos" => $directos_cuartos,
