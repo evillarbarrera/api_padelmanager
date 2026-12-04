@@ -414,7 +414,10 @@ try {
                         }
                     }
 
-                    $resJ = $conn->query("SELECT * FROM liga_jornadas WHERE categoria_id = $catId ORDER BY numero_jornada ASC");
+                    $fixturePublicado = !isset($cat['fixture_publicado']) || (int)$cat['fixture_publicado'] === 1;
+                    $playoffsPublicado = !isset($cat['playoffs_publicado']) || (int)$cat['playoffs_publicado'] === 1;
+
+                    $resJ = $fixturePublicado ? $conn->query("SELECT * FROM liga_jornadas WHERE categoria_id = $catId ORDER BY numero_jornada ASC") : false;
                     $jornadas = [];
 
                     if ($resJ) {
@@ -513,7 +516,7 @@ try {
                                     LEFT JOIN usuarios u4 ON par2.jugador2_id = u4.id
                                     WHERE (p.categoria_id = $catId OR par1.categoria_id = $catId) AND p.es_playoff = 1
                                     ORDER BY p.id ASC";
-                    $resPo = $conn->query($sqlPlayoffs);
+                    $resPo = $playoffsPublicado ? $conn->query($sqlPlayoffs) : false;
                     $playoffs = [];
                     if ($resPo) {
                         while ($po = $resPo->fetch_assoc()) {
