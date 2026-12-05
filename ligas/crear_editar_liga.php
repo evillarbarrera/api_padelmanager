@@ -71,6 +71,7 @@ $reglas_puntos = $input['reglas_puntos'] ?? [
     'puntos_victoria_decisivo' => 2,
     'puntos_derrota_jugada' => 1,
     'puntos_derrota_wo' => 0,
+    'puntos_doble_wo' => 1,
     'criterios_desempate' => ['puntos', 'dif_sets', 'dif_games', 'enfrentamiento_directo', 'games_favor'],
     'puntos_ranking_participacion' => 50,
     'puntos_ranking_primer_lugar' => 500,
