@@ -16,6 +16,7 @@ $input = json_decode(file_get_contents("php://input"), true);
 $partido_id = $input['partido_id'] ?? null;
 $es_wo = (bool)($input['es_wo'] ?? false);
 $pareja_wo_perdedora_id = $input['pareja_wo_perdedora_id'] ?? null;
+$es_doble_wo = (bool)($input['es_doble_wo'] ?? false) || ($pareja_wo_perdedora_id === 'ambas');
 
 $set1_p1 = (int)($input['set1_p1'] ?? 0); $set1_p2 = (int)($input['set1_p2'] ?? 0);
 $set2_p1 = (int)($input['set2_p1'] ?? 0); $set2_p2 = (int)($input['set2_p2'] ?? 0);
@@ -59,16 +60,28 @@ try {
 
     if ($es_wo) {
         $estado = 'Walkover';
-        if ($pareja_wo_perdedora_id == $p1_id) {
+        if ($es_doble_wo) {
+            $ganador_id = null;
+            $pts_default_doble_wo = isset($reglas['puntos_doble_wo']) ? (int)$reglas['puntos_doble_wo'] : 1;
+            $puntos_p1 = (isset($input['puntos_p1']) && $input['puntos_p1'] !== '' && $input['puntos_p1'] !== null)
+                ? (int)$input['puntos_p1']
+                : $pts_default_doble_wo;
+            $puntos_p2 = (isset($input['puntos_p2']) && $input['puntos_p2'] !== '' && $input['puntos_p2'] !== null)
+                ? (int)$input['puntos_p2']
+                : $pts_default_doble_wo;
+            $set1_p1 = 0; $set1_p2 = 0; $set2_p1 = 0; $set2_p2 = 0; $set3_p1 = 0; $set3_p2 = 0;
+        } else if ($pareja_wo_perdedora_id == $p1_id) {
             $ganador_id = $p2_id;
             $puntos_p1 = $reglas['puntos_derrota_wo'] ?? 0;
             $puntos_p2 = $reglas['puntos_victoria_normal'] ?? 3;
             $set1_p1 = 0; $set1_p2 = 6; $set2_p1 = 0; $set2_p2 = 6; $set3_p1 = 0; $set3_p2 = 0;
-        } else {
+        } else if ($pareja_wo_perdedora_id == $p2_id) {
             $ganador_id = $p1_id;
             $puntos_p1 = $reglas['puntos_victoria_normal'] ?? 3;
             $puntos_p2 = $reglas['puntos_derrota_wo'] ?? 0;
             $set1_p1 = 6; $set1_p2 = 0; $set2_p1 = 6; $set2_p2 = 0; $set3_p1 = 0; $set3_p2 = 0;
+        } else {
+            throw new Exception("Debe seleccionar qué pareja no se presentó o marcar Doble WO (ambas parejas).");
         }
     } else {
         $sets_p1 = 0; $sets_p2 = 0;
@@ -106,8 +119,13 @@ try {
     if (isset($input['punto_oro'])) {
         $obsData['punto_oro'] = (bool)$input['punto_oro'];
     }
+    if ($es_wo && $es_doble_wo) {
+        $obsData['doble_wo'] = true;
+    } else {
+        unset($obsData['doble_wo']);
+    }
 
-    $obsJson = !empty($obsData) ? json_encode($obsData, JSON_UNESCAPED_UNICODE) : $match['observaciones'];
+    $obsJson = !empty($obsData) ? json_encode($obsData, JSON_UNESCAPED_UNICODE) : null;
 
     $stmt = $conn->prepare("UPDATE liga_partidos SET estado=?, pareja_ganadora_id=?, set1_p1=?, set1_p2=?, set2_p1=?, set2_p2=?, set3_p1=?, set3_p2=?, es_super_tiebreak=?, es_wo=?, puntos_p1=?, puntos_p2=?, observaciones=? WHERE id=?");
     $stmt->bind_param("siiiiiiiiiiisi", $estado, $ganador_id, $set1_p1, $set1_p2, $set2_p1, $set2_p2, $set3_p1, $set3_p2, $es_super_tb, $es_wo, $puntos_p1, $puntos_p2, $obsJson, $partido_id);

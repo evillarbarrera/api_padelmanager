@@ -65,6 +65,7 @@ if (!function_exists('obtenerPosicionesArray')) {
         $pts_vic_decisivo = 2;
         $pts_der_jugada = 1;
         $pts_der_wo = 0;
+        $pts_doble_wo = 1;
 
         if ($categoria_id) {
             $sql_reglas = "SELECT l.reglas_puntos_json 
@@ -80,6 +81,7 @@ if (!function_exists('obtenerPosicionesArray')) {
                         if (isset($reglas['puntos_victoria_decisivo'])) $pts_vic_decisivo = (int)$reglas['puntos_victoria_decisivo'];
                         if (isset($reglas['puntos_derrota_jugada'])) $pts_der_jugada = (int)$reglas['puntos_derrota_jugada'];
                         if (isset($reglas['puntos_derrota_wo'])) $pts_der_wo = (int)$reglas['puntos_derrota_wo'];
+                        if (isset($reglas['puntos_doble_wo'])) $pts_doble_wo = (int)$reglas['puntos_doble_wo'];
                     }
                 }
             }
@@ -225,6 +227,8 @@ if (!function_exists('obtenerPosicionesArray')) {
                 if ($pts1 === null || ($pts1 === 0 && $win_id === $p1)) {
                     if ($win_id === $p1) {
                         $pts1 = $es_decisivo ? $pts_vic_decisivo : $pts_vic_normal;
+                    } else if ($es_wo && $win_id === null) {
+                        $pts1 = $pts_doble_wo;
                     } else {
                         $pts1 = $es_wo ? $pts_der_wo : $pts_der_jugada;
                     }
@@ -233,6 +237,8 @@ if (!function_exists('obtenerPosicionesArray')) {
                 if ($pts2 === null || ($pts2 === 0 && $win_id === $p2)) {
                     if ($win_id === $p2) {
                         $pts2 = $es_decisivo ? $pts_vic_decisivo : $pts_vic_normal;
+                    } else if ($es_wo && $win_id === null) {
+                        $pts2 = $pts_doble_wo;
                     } else {
                         $pts2 = $es_wo ? $pts_der_wo : $pts_der_jugada;
                     }
