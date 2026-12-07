@@ -136,7 +136,6 @@ function obtenerPosicionesArray($conn, $categoria_id = null, $grupo_id = null) {
                            OR (pareja_ganadora_id IS NOT NULL AND pareja_ganadora_id > 0)
                            OR (set1_p1 > 0 OR set1_p2 > 0 OR set2_p1 > 0 OR set2_p2 > 0)
                        )";
-    $directMatches = [];
     $res_partidos = $conn->query($sql_partidos);
 
     if ($res_partidos) {
@@ -162,11 +161,6 @@ function obtenerPosicionesArray($conn, $categoria_id = null, $grupo_id = null) {
             if (!$win_id) {
                 if ($s1 > $s2) $win_id = $p1;
                 else if ($s2 > $s1) $win_id = $p2;
-            }
-
-            if ($win_id && $p1 > 0 && $p2 > 0) {
-                $directMatches[$p1 . '_' . $p2] = $win_id;
-                $directMatches[$p2 . '_' . $p1] = $win_id;
             }
 
             $es_wo = (!empty($m['es_wo']) && ($m['es_wo'] == 1 || $m['es_wo'] === true || $m['es_wo'] === '1' || $m['estado'] === 'Walkover'));
@@ -277,19 +271,9 @@ function obtenerPosicionesArray($conn, $categoria_id = null, $grupo_id = null) {
     }
     unset($stats);
 
-    // 5. Ordenar por criterios oficiales: Puntos -> Enfrentamiento Directo (H2H) -> Dif Sets -> Dif Games -> Games Favor -> PG -> ID
-    usort($resultadoFinal, function($a, $b) use ($directMatches) {
+    // 5. Ordenar por criterios oficiales: Puntos -> Dif Sets -> Dif Games -> Games Favor -> PG -> ID
+    usort($resultadoFinal, function($a, $b) {
         if ($b['puntos'] !== $a['puntos']) return $b['puntos'] - $a['puntos'];
-
-        // Criterio Oficial 1: Desempate por enfrentamiento directo (Head-to-Head)
-        $h2hKey = $a['id'] . '_' . $b['id'];
-        if (isset($directMatches[$h2hKey])) {
-            $winner = $directMatches[$h2hKey];
-            if ($winner === $a['id']) return -1;
-            if ($winner === $b['id']) return 1;
-        }
-
-        // Criterios Secundarios
         if ($b['dif_sets'] !== $a['dif_sets']) return $b['dif_sets'] - $a['dif_sets'];
         if ($b['dif_games'] !== $a['dif_games']) return $b['dif_games'] - $a['dif_games'];
         if ($b['games_favor'] !== $a['games_favor']) return $b['games_favor'] - $a['games_favor'];
