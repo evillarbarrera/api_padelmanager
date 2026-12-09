@@ -43,6 +43,9 @@ function obtenerPosicionesArray($conn, $categoria_id = null, $grupo_id = null) {
     $pts_der_jugada = isset($reglas['puntos_derrota_jugada']) ? (int)$reglas['puntos_derrota_jugada'] : 1;
     $pts_der_wo = isset($reglas['puntos_derrota_wo']) ? (int)$reglas['puntos_derrota_wo'] : 0;
     $pts_doble_wo = isset($reglas['puntos_doble_wo']) ? (int)$reglas['puntos_doble_wo'] : 1;
+    $criterios = (isset($reglas['criterios_desempate']) && is_array($reglas['criterios_desempate']) && count($reglas['criterios_desempate']) > 0)
+        ? $reglas['criterios_desempate']
+        : ['puntos', 'dif_sets', 'dif_games', 'games_favor'];
 
     // 2. Verificar columna apellido en usuarios de forma segura
     $has_apellido = false;
@@ -271,8 +274,32 @@ function obtenerPosicionesArray($conn, $categoria_id = null, $grupo_id = null) {
     }
     unset($stats);
 
-    // 5. Ordenar por criterios oficiales: Puntos -> Dif Sets -> Dif Games -> Games Favor -> PG -> ID
-    usort($resultadoFinal, function($a, $b) {
+    // 5. Ordenar según criterios_desempate configurados en la liga (idéntico a la web)
+    usort($resultadoFinal, function($a, $b) use ($criterios) {
+        foreach ($criterios as $criterio) {
+            $diff = 0;
+            switch ($criterio) {
+                case 'puntos':
+                    $diff = ((int)$b['puntos']) - ((int)$a['puntos']);
+                    break;
+                case 'dif_sets':
+                    $diff = ((int)$b['dif_sets']) - ((int)$a['dif_sets']);
+                    break;
+                case 'dif_games':
+                    $diff = ((int)$b['dif_games']) - ((int)$a['dif_games']);
+                    break;
+                case 'games_favor':
+                    $diff = ((int)$b['games_favor']) - ((int)$a['games_favor']);
+                    break;
+                case 'sets_favor':
+                    $diff = ((int)$b['sets_favor']) - ((int)$a['sets_favor']);
+                    break;
+                case 'pg':
+                    $diff = ((int)$b['pg']) - ((int)$a['pg']);
+                    break;
+            }
+            if ($diff !== 0) return $diff;
+        }
         if ($b['puntos'] !== $a['puntos']) return $b['puntos'] - $a['puntos'];
         if ($b['dif_sets'] !== $a['dif_sets']) return $b['dif_sets'] - $a['dif_sets'];
         if ($b['dif_games'] !== $a['dif_games']) return $b['dif_games'] - $a['dif_games'];
