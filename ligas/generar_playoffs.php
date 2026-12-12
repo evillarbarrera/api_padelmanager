@@ -58,11 +58,17 @@ try {
     }
 
     // Validar y ajustar pases directos a la siguiente fase:
+    // - Si directos_cuartos == -164: Formato "Especial Cliente 5ta" (16 parejas: 9°-16° 1ra Ronda, 5°-8° 2da Ronda, 1°-4° a Cuartos)
+    // - Si directos_cuartos == -144: Formato "Especial Cliente 4ta" (14 parejas: 11°-14° Previa 1, 5°-10° Previa 2, 1°-4° a Cuartos)
     // - Si N > 16: Pases directos son a Octavos (32 - N por FIP). Los 8 partidos de Octavos se juegan hacia Cuartos.
     // - Si 9 <= N <= 16: Pases directos son a Cuartos (16 - N por FIP).
     // - Si 5 <= N <= 8: Pases directos son a Semifinales (8 - N por FIP).
     // - Si N <= 4: Semifinales / Final.
-    if ($num_clasificados <= 8) {
+    if ($directos_cuartos === -164) {
+        $num_clasificados = min(16, $total);
+    } elseif ($directos_cuartos === -144) {
+        $num_clasificados = min(14, $total);
+    } elseif ($num_clasificados <= 8) {
         $directos_cuartos = 0;
     }
 
@@ -159,6 +165,7 @@ try {
             $obs['seed2_label'] = $s2Label;
             if (!empty($meta['seed1_is_bye'])) $obs['seed1_is_bye'] = true;
             if (!empty($meta['seed2_is_bye'])) $obs['seed2_is_bye'] = true;
+            if (!empty($meta['fmt'])) $obs['fmt'] = (string)$meta['fmt'];
 
             $insertMatch($p1_id, $p2_id, $ronda, $obs);
             $crucesDetalle[] = [
@@ -167,6 +174,221 @@ try {
                 "pareja2" => $s2Label
             ];
         }
+
+    } elseif ($directos_cuartos === -164) {
+        // ==========================================
+        // FORMATO ESPECIAL CLIENTE (16 parejas escalonado)
+        // 1ra Ronda (9° al 16°): P1(9v16), P2(10v15), P3(11v14), P4(12v13)
+        // 2da Ronda (5° al 8° vs ganadores 1ra ronda): P5(5vG4), P6(6vG3), P7(7vG2), P8(8vG1)
+        // Cuartos (1° al 4° vs ganadores 2da ronda): Q1(1vG8), Q2(4vG5), Q3(3vG6), Q4(2vG7)
+        // Semifinales y Final
+        // ==========================================
+        $ronda_inicial = "Dieciseisavos de Final";
+        $getSeed = function($seedNum) use ($clasificados) {
+            if (isset($clasificados[$seedNum - 1])) {
+                $t = $clasificados[$seedNum - 1];
+                return ['id' => $t['id'], 'nombre' => "{$seedNum}º {$t['nombre']}"];
+            }
+            return ['id' => null, 'nombre' => "{$seedNum}º Por definir"];
+        };
+
+        $r1Config = [
+            ['code' => 'PI1', 'pNum' => 1, 'sA' => 9,  'sB' => 16, 'next' => 'PREV4'],
+            ['code' => 'PI2', 'pNum' => 2, 'sA' => 10, 'sB' => 15, 'next' => 'PREV3'],
+            ['code' => 'PI3', 'pNum' => 3, 'sA' => 11, 'sB' => 14, 'next' => 'PREV2'],
+            ['code' => 'PI4', 'pNum' => 4, 'sA' => 12, 'sB' => 13, 'next' => 'PREV1'],
+        ];
+        foreach ($r1Config as $cfg) {
+            $tA = $getSeed($cfg['sA']);
+            $tB = $getSeed($cfg['sB']);
+            $insertMatch($tA['id'], $tB['id'], 'Dieciseisavos de Final', [
+                'bracket_code' => $cfg['code'],
+                'next_bracket' => $cfg['next'],
+                'next_slot' => 2,
+                'seed1_label' => $tA['nombre'],
+                'seed2_label' => $tB['nombre'],
+                'fmt' => 'ec'
+            ]);
+            $crucesDetalle[] = [
+                "ronda" => "Primera Ronda (P{$cfg['pNum']})",
+                "pareja1" => $tA['nombre'],
+                "pareja2" => $tB['nombre'],
+                "destino" => "Avanza a 2da Ronda ({$cfg['next']})"
+            ];
+        }
+
+        $r2Config = [
+            ['code' => 'PREV1', 'pNum' => 5, 'seed' => 5, 'fromP' => 4, 'fromMatchup' => '12º vs 13º', 'nextQ' => 'Q2'],
+            ['code' => 'PREV2', 'pNum' => 6, 'seed' => 6, 'fromP' => 3, 'fromMatchup' => '11º vs 14º', 'nextQ' => 'Q3'],
+            ['code' => 'PREV3', 'pNum' => 7, 'seed' => 7, 'fromP' => 2, 'fromMatchup' => '10º vs 15º', 'nextQ' => 'Q4'],
+            ['code' => 'PREV4', 'pNum' => 8, 'seed' => 8, 'fromP' => 1, 'fromMatchup' => '9º vs 16º',  'nextQ' => 'Q1'],
+        ];
+        foreach ($r2Config as $cfg) {
+            $t = $getSeed($cfg['seed']);
+            $rivalLabel = "Ganador P{$cfg['fromP']} ({$cfg['fromMatchup']})";
+            $insertMatch($t['id'], null, 'Octavos de Final', [
+                'bracket_code' => $cfg['code'],
+                'next_bracket' => $cfg['nextQ'],
+                'next_slot' => 2,
+                'seed1_label' => $t['nombre'],
+                'seed2_label' => $rivalLabel,
+                'seed1_is_bye' => true,
+                'fmt' => 'ec'
+            ]);
+            $crucesDetalle[] = [
+                "ronda" => "Segunda Ronda (P{$cfg['pNum']})",
+                "pareja1" => $t['nombre'],
+                "pareja2" => $rivalLabel,
+                "destino" => "Avanza a Cuartos ({$cfg['nextQ']})"
+            ];
+        }
+
+        $qConfig = [
+            ['code' => 'Q1', 'seed' => 1, 'fromP' => 8, 'fromSeed' => 8, 'nextS' => 'S1', 'nextSlot' => 1],
+            ['code' => 'Q2', 'seed' => 4, 'fromP' => 5, 'fromSeed' => 5, 'nextS' => 'S1', 'nextSlot' => 2],
+            ['code' => 'Q3', 'seed' => 3, 'fromP' => 6, 'fromSeed' => 6, 'nextS' => 'S2', 'nextSlot' => 1],
+            ['code' => 'Q4', 'seed' => 2, 'fromP' => 7, 'fromSeed' => 7, 'nextS' => 'S2', 'nextSlot' => 2],
+        ];
+        foreach ($qConfig as $cfg) {
+            $t = $getSeed($cfg['seed']);
+            $gp = 9 - $cfg['fromP'];
+            $rivalLabel = "Ganador P{$cfg['fromP']} ({$cfg['fromSeed']}º vs G.P{$gp})";
+            $insertMatch($t['id'], null, 'Cuartos de Final', [
+                'bracket_code' => $cfg['code'],
+                'next_bracket' => $cfg['nextS'],
+                'next_slot' => $cfg['nextSlot'],
+                'seed1_label' => $t['nombre'],
+                'seed2_label' => $rivalLabel,
+                'seed1_is_bye' => true,
+                'fmt' => 'ec'
+            ]);
+            $crucesDetalle[] = [
+                "ronda" => "Cuartos de Final ({$cfg['code']})",
+                "pareja1" => $t['nombre'],
+                "pareja2" => $rivalLabel
+            ];
+        }
+
+        $insertMatch(null, null, 'Semifinales', [
+            'bracket_code' => 'S1', 'next_bracket' => 'F1', 'next_slot' => 1,
+            'seed1_label' => 'Ganador Cuartos 1 (Q1)', 'seed2_label' => 'Ganador Cuartos 2 (Q2)', 'fmt' => 'ec'
+        ]);
+        $insertMatch(null, null, 'Semifinales', [
+            'bracket_code' => 'S2', 'next_bracket' => 'F1', 'next_slot' => 2,
+            'seed1_label' => 'Ganador Cuartos 3 (Q3)', 'seed2_label' => 'Ganador Cuartos 4 (Q4)', 'fmt' => 'ec'
+        ]);
+        $insertMatch(null, null, 'Final', [
+            'bracket_code' => 'F1',
+            'seed1_label' => 'Ganador Semifinal 1', 'seed2_label' => 'Ganador Semifinal 2', 'fmt' => 'ec'
+        ]);
+
+    } elseif ($directos_cuartos === -144) {
+        // ==========================================
+        // FORMATO ESPECIAL CLIENTE 4TA (14 parejas escalonado)
+        // Previa 1 (11° al 14°): Partido B (12° vs 13°), Partido A (11° vs 14°)
+        // Previa 2 (5° al 10°): F (8° vs 9°), C (5° vs G.B), E (7° vs 10°), D (6° vs G.A)
+        // Cuartos (1° al 4°): CF1 (1° vs G.F), CF2 (4° vs G.C), CF3 (2° vs G.E), CF4 (3° vs G.D)
+        // Semifinales (CF1 vs CF2, CF3 vs CF4) y Gran Final
+        // ==========================================
+        $ronda_inicial = "Dieciseisavos de Final";
+        $getSeed = function($seedNum) use ($clasificados) {
+            if (isset($clasificados[$seedNum - 1])) {
+                $t = $clasificados[$seedNum - 1];
+                return ['id' => $t['id'], 'nombre' => "{$seedNum}º {$t['nombre']}"];
+            }
+            return ['id' => null, 'nombre' => "{$seedNum}º Por definir"];
+        };
+
+        // Previa 1 (Partido B y Partido A)
+        $r1Config = [
+            ['code' => 'PI2', 'label' => 'B', 'sA' => 12, 'sB' => 13, 'next' => 'PREV1'],
+            ['code' => 'PI1', 'label' => 'A', 'sA' => 11, 'sB' => 14, 'next' => 'PREV2'],
+        ];
+        foreach ($r1Config as $cfg) {
+            $tA = $getSeed($cfg['sA']);
+            $tB = $getSeed($cfg['sB']);
+            $insertMatch($tA['id'], $tB['id'], 'Dieciseisavos de Final', [
+                'bracket_code' => $cfg['code'],
+                'next_bracket' => $cfg['next'],
+                'next_slot' => 2,
+                'seed1_label' => $tA['nombre'],
+                'seed2_label' => $tB['nombre'],
+                'fmt' => 'ec14'
+            ]);
+            $crucesDetalle[] = [
+                "ronda" => "Previa 1 (Partido {$cfg['label']})",
+                "pareja1" => $tA['nombre'],
+                "pareja2" => $tB['nombre'],
+                "destino" => "Avanza a Previa 2 ({$cfg['next']})"
+            ];
+        }
+
+        // Previa 2 (Partidos F, C, E, D alineados con CF1, CF2, CF3, CF4)
+        $r2Config = [
+            ['code' => 'PREV4', 'label' => 'F', 's1' => 8, 's2' => 9,    'rival' => null,                  'bye1' => false, 'nextQ' => 'Q1'],
+            ['code' => 'PREV1', 'label' => 'C', 's1' => 5, 's2' => null, 'rival' => 'Ganador B (12º vs 13º)', 'bye1' => true,  'nextQ' => 'Q2'],
+            ['code' => 'PREV3', 'label' => 'E', 's1' => 7, 's2' => 10,   'rival' => null,                  'bye1' => false, 'nextQ' => 'Q3'],
+            ['code' => 'PREV2', 'label' => 'D', 's1' => 6, 's2' => null, 'rival' => 'Ganador A (11º vs 14º)', 'bye1' => true,  'nextQ' => 'Q4'],
+        ];
+        foreach ($r2Config as $cfg) {
+            $t1 = $getSeed($cfg['s1']);
+            $t2 = $cfg['s2'] ? $getSeed($cfg['s2']) : ['id' => null, 'nombre' => $cfg['rival']];
+            $obs = [
+                'bracket_code' => $cfg['code'],
+                'next_bracket' => $cfg['nextQ'],
+                'next_slot' => 2,
+                'seed1_label' => $t1['nombre'],
+                'seed2_label' => $t2['nombre'],
+                'fmt' => 'ec14'
+            ];
+            if ($cfg['bye1']) $obs['seed1_is_bye'] = true;
+            $insertMatch($t1['id'], $t2['id'], 'Octavos de Final', $obs);
+            $crucesDetalle[] = [
+                "ronda" => "Previa 2 (Partido {$cfg['label']})",
+                "pareja1" => $t1['nombre'],
+                "pareja2" => $t2['nombre'],
+                "destino" => "Avanza a Cuartos ({$cfg['nextQ']})"
+            ];
+        }
+
+        // Cuartos de Final (CF1, CF2, CF3, CF4)
+        $qConfig = [
+            ['code' => 'Q1', 'cf' => 'CF1', 'seed' => 1, 'rival' => 'Ganador F (8º vs 9º)',  'nextS' => 'S1', 'nextSlot' => 1],
+            ['code' => 'Q2', 'cf' => 'CF2', 'seed' => 4, 'rival' => 'Ganador C (5º vs G.B)', 'nextS' => 'S1', 'nextSlot' => 2],
+            ['code' => 'Q3', 'cf' => 'CF3', 'seed' => 2, 'rival' => 'Ganador E (7º vs 10º)', 'nextS' => 'S2', 'nextSlot' => 1],
+            ['code' => 'Q4', 'cf' => 'CF4', 'seed' => 3, 'rival' => 'Ganador D (6º vs G.A)', 'nextS' => 'S2', 'nextSlot' => 2],
+        ];
+        foreach ($qConfig as $cfg) {
+            $t = $getSeed($cfg['seed']);
+            $insertMatch($t['id'], null, 'Cuartos de Final', [
+                'bracket_code' => $cfg['code'],
+                'next_bracket' => $cfg['nextS'],
+                'next_slot' => $cfg['nextSlot'],
+                'seed1_label' => $t['nombre'],
+                'seed2_label' => $cfg['rival'],
+                'seed1_is_bye' => true,
+                'fmt' => 'ec14'
+            ]);
+            $crucesDetalle[] = [
+                "ronda" => "Cuartos de Final ({$cfg['cf']})",
+                "pareja1" => $t['nombre'],
+                "pareja2" => $cfg['rival']
+            ];
+        }
+
+        // Semifinales y Gran Final
+        $insertMatch(null, null, 'Semifinales', [
+            'bracket_code' => 'S1', 'next_bracket' => 'F1', 'next_slot' => 1,
+            'seed1_label' => 'Ganador CF1', 'seed2_label' => 'Ganador CF2', 'fmt' => 'ec14'
+        ]);
+        $insertMatch(null, null, 'Semifinales', [
+            'bracket_code' => 'S2', 'next_bracket' => 'F1', 'next_slot' => 2,
+            'seed1_label' => 'Ganador CF3', 'seed2_label' => 'Ganador CF4', 'fmt' => 'ec14'
+        ]);
+        $insertMatch(null, null, 'Final', [
+            'bracket_code' => 'F1',
+            'seed1_label' => 'Ganador Semifinal 1', 'seed2_label' => 'Ganador Semifinal 2', 'fmt' => 'ec14'
+        ]);
 
     } elseif ($n > 16) {
         // ==========================================
@@ -675,9 +897,15 @@ try {
     $conn->commit();
 
     $sufijoBorrador = $publicar_inmediato ? '' : ' (en borrador — revisa y publica cuando esté listo)';
-    $mensajeFinal = !empty($partidos_personalizados)
-        ? "Cuadro de Playoffs generado con $n parejas (" . count($crucesDetalle) . " partidos configurados)$sufijoBorrador."
-        : "Cuadro de Playoffs generado con $n parejas ($directos_cuartos clasificados directamente a la siguiente fase)$sufijoBorrador.";
+    if (!empty($partidos_personalizados)) {
+        $mensajeFinal = "Cuadro de Playoffs generado con $n parejas (" . count($crucesDetalle) . " partidos configurados)$sufijoBorrador.";
+    } elseif ($directos_cuartos === -164) {
+        $mensajeFinal = "Cuadro de Playoffs (Especial Cliente 5ta) generado con $n parejas (1°-4° a 4tos, 5°-8° a 2da Ronda, 9°-16° 1ra Ronda)$sufijoBorrador.";
+    } elseif ($directos_cuartos === -144) {
+        $mensajeFinal = "Cuadro de Playoffs (Especial Cliente 4ta) generado con $n parejas (1°-4° a 4tos, 5°-10° a Previa 2, 11°-14° Previa 1)$sufijoBorrador.";
+    } else {
+        $mensajeFinal = "Cuadro de Playoffs generado con $n parejas ($directos_cuartos clasificados directamente a la siguiente fase)$sufijoBorrador.";
+    }
 
     echo json_encode([
         "success" => true,
